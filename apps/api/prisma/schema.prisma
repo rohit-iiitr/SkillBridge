@@ -1,0 +1,343 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [vector, pg_trgm]
+}
+
+enum UserRole {
+  candidate
+  recruiter
+  admin
+}
+
+enum RemotePreference {
+  remote
+  hybrid
+  onsite
+  any
+}
+
+enum ResumeStatus {
+  uploaded
+  parsing
+  parsed
+  failed
+}
+
+enum SkillRelationType {
+  prerequisite
+  related
+  parent
+}
+
+enum SkillSource {
+  resume
+  manual
+  assessment
+}
+
+enum Seniority {
+  intern
+  junior
+  mid
+  senior
+  lead
+}
+
+enum JobSkillImportance {
+  required
+  preferred
+}
+
+enum ResourceType {
+  course
+  video
+  article
+  book
+  project
+  docs
+}
+
+enum ResourceCost {
+  free
+  paid
+}
+
+enum Difficulty {
+  beginner
+  intermediate
+  advanced
+}
+
+enum RoadmapStepStatus {
+  todo
+  in_progress
+  done
+  skipped
+}
+
+enum ApplicationStatus {
+  saved
+  applied
+  screening
+  interview
+  offer
+  rejected
+  withdrawn
+}
+
+enum FeedbackAction {
+  view
+  save
+  apply
+  dismiss
+}
+
+model User {
+  id                     String                   @id @default(uuid()) @db.Uuid
+  email                  String                   @unique
+  passwordHash           String                   @map("password_hash")
+  name                   String
+  role                   UserRole                 @default(candidate)
+  createdAt              DateTime                 @default(now()) @map("created_at")
+  profile                Profile?
+  resumes                Resume[]
+  skills                 UserSkill[]
+  createdJobs            Job[]                    @relation("JobCreatedBy")
+  gapReports             SkillGapReport[]
+  roadmaps               Roadmap[]
+  applications           Application[]
+  recommendationFeedback RecommendationFeedback[]
+
+  @@map("users")
+}
+
+model Profile {
+  userId          String           @id @map("user_id") @db.Uuid
+  targetRoles     String[]         @default([]) @map("target_roles")
+  location        String?
+  remotePref      RemotePreference @default(any) @map("remote_pref")
+  hoursPerWeek    Int?             @map("hours_per_week")
+  experienceYears Decimal?         @map("experience_years") @db.Decimal(4, 1)
+  user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("profiles")
+}
+
+model Resume {
+  id         String                      @id @default(uuid()) @db.Uuid
+  userId     String                      @map("user_id") @db.Uuid
+  fileUrl    String                      @map("file_url")
+  rawText    String?                     @map("raw_text")
+  parsedJson Json?                       @map("parsed_json")
+  status     ResumeStatus                @default(uploaded)
+  isPrimary  Boolean                     @default(false) @map("is_primary")
+  embedding  Unsupported("vector(384)")?
+  createdAt  DateTime                    @default(now()) @map("created_at")
+  user       User                        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("resumes")
+}
+
+model Skill {
+  id                String                      @id @default(uuid()) @db.Uuid
+  canonicalName     String                      @unique @map("canonical_name")
+  category          String
+  aliases           String[]                    @default([])
+  embedding         Unsupported("vector(384)")?
+  outgoingRelations SkillRelation[]             @relation("SkillRelationFrom")
+  incomingRelations SkillRelation[]             @relation("SkillRelationTo")
+  userSkills        UserSkill[]
+  jobSkills         JobSkill[]
+  resources         LearningResource[]
+  roadmapSteps      RoadmapStep[]
+
+  @@index([aliases], type: Gin)
+  @@index([canonicalName(ops: raw("gin_trgm_ops"))], type: Gin, map: "skills_canonical_name_trgm_idx")
+  @@map("skills")
+}
+
+model SkillRelation {
+  fromSkillId  String            @map("from_skill_id") @db.Uuid
+  toSkillId    String            @map("to_skill_id") @db.Uuid
+  relationType SkillRelationType @map("relation_type")
+  fromSkill    Skill             @relation("SkillRelationFrom", fields: [fromSkillId], references: [id], onDelete: Cascade)
+  toSkill      Skill             @relation("SkillRelationTo", fields: [toSkillId], references: [id], onDelete: Cascade)
+
+  @@id([fromSkillId, toSkillId, relationType])
+  @@index([toSkillId])
+  @@map("skill_relations")
+}
+
+model UserSkill {
+  userId       String      @map("user_id") @db.Uuid
+  skillId      String      @map("skill_id") @db.Uuid
+  confidence   Float       @default(1)
+  source       SkillSource @default(resume)
+  evidenceText String?     @map("evidence_text")
+  verified     Boolean     @default(false)
+  user         User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  skill        Skill       @relation(fields: [skillId], references: [id], onDelete: Cascade)
+
+  @@id([userId, skillId])
+  @@index([skillId])
+  @@map("user_skills")
+}
+
+model Company {
+  id      String  @id @default(uuid()) @db.Uuid
+  name    String  @unique
+  website String?
+  jobs    Job[]
+
+  @@map("companies")
+}
+
+model Job {
+  id                     String                      @id @default(uuid()) @db.Uuid
+  companyId              String?                     @map("company_id") @db.Uuid
+  title                  String
+  description            String
+  seniority              Seniority?
+  minYears               Int?                        @map("min_years")
+  location               String?
+  remote                 Boolean                     @default(false)
+  source                 String                      @default("manual")
+  sourceUrl              String?                     @map("source_url")
+  postedAt               DateTime?                   @map("posted_at")
+  embedding              Unsupported("vector(384)")?
+  createdById            String?                     @map("created_by") @db.Uuid
+  company                Company?                    @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  createdBy              User?                       @relation("JobCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  skills                 JobSkill[]
+  gapReports             SkillGapReport[]
+  applications           Application[]
+  recommendationFeedback RecommendationFeedback[]
+
+  @@index([companyId])
+  @@index([createdById])
+  @@map("jobs")
+}
+
+model JobSkill {
+  jobId      String             @map("job_id") @db.Uuid
+  skillId    String             @map("skill_id") @db.Uuid
+  importance JobSkillImportance @default(required)
+  weight     Float              @default(1)
+  job        Job                @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  skill      Skill              @relation(fields: [skillId], references: [id], onDelete: Cascade)
+
+  @@id([jobId, skillId])
+  @@index([skillId])
+  @@map("job_skills")
+}
+
+model SkillGapReport {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  jobId      String   @map("job_id") @db.Uuid
+  coverage   Float
+  resultJson Json     @map("result_json")
+  createdAt  DateTime @default(now()) @map("created_at")
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  job        Job      @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([jobId])
+  @@map("skill_gap_reports")
+}
+
+model LearningResource {
+  id         String       @id @default(uuid()) @db.Uuid
+  skillId    String       @map("skill_id") @db.Uuid
+  title      String
+  url        String
+  type       ResourceType
+  cost       ResourceCost @default(free)
+  estHours   Float?       @map("est_hours")
+  difficulty Difficulty   @default(beginner)
+  skill      Skill        @relation(fields: [skillId], references: [id], onDelete: Cascade)
+
+  @@index([skillId])
+  @@map("learning_resources")
+}
+
+model Roadmap {
+  id           String        @id @default(uuid()) @db.Uuid
+  userId       String        @map("user_id") @db.Uuid
+  title        String
+  targetJobIds String[]      @default([]) @map("target_job_ids") @db.Uuid
+  createdAt    DateTime      @default(now()) @map("created_at")
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  steps        RoadmapStep[]
+
+  @@index([userId])
+  @@map("roadmaps")
+}
+
+model RoadmapStep {
+  id          String            @id @default(uuid()) @db.Uuid
+  roadmapId   String            @map("roadmap_id") @db.Uuid
+  skillId     String            @map("skill_id") @db.Uuid
+  orderIdx    Int               @map("order_idx")
+  week        Int
+  status      RoadmapStepStatus @default(todo)
+  resourceIds String[]          @default([]) @map("resource_ids") @db.Uuid
+  roadmap     Roadmap           @relation(fields: [roadmapId], references: [id], onDelete: Cascade)
+  skill       Skill             @relation(fields: [skillId], references: [id], onDelete: Cascade)
+
+  @@index([roadmapId])
+  @@index([skillId])
+  @@map("roadmap_steps")
+}
+
+model Application {
+  id           String             @id @default(uuid()) @db.Uuid
+  userId       String             @map("user_id") @db.Uuid
+  jobId        String             @map("job_id") @db.Uuid
+  status       ApplicationStatus  @default(saved)
+  appliedAt    DateTime?          @map("applied_at")
+  nextFollowUp DateTime?          @map("next_follow_up")
+  notes        String?
+  user         User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  job          Job                @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  events       ApplicationEvent[]
+
+  @@unique([userId, jobId])
+  @@index([userId, status])
+  @@index([jobId])
+  @@map("applications")
+}
+
+model ApplicationEvent {
+  id            String             @id @default(uuid()) @db.Uuid
+  applicationId String             @map("application_id") @db.Uuid
+  fromStatus    ApplicationStatus? @map("from_status")
+  toStatus      ApplicationStatus  @map("to_status")
+  at            DateTime           @default(now())
+  note          String?
+  application   Application        @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+
+  @@index([applicationId])
+  @@map("application_events")
+}
+
+model RecommendationFeedback {
+  id     String         @id @default(uuid()) @db.Uuid
+  userId String         @map("user_id") @db.Uuid
+  jobId  String         @map("job_id") @db.Uuid
+  action FeedbackAction
+  at     DateTime       @default(now())
+  user   User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  job    Job            @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([jobId])
+  @@map("recommendation_feedback")
+}
