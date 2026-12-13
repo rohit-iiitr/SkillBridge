@@ -1,6 +1,6 @@
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
-import { createApp } from '../src/app.js';
+import { buildTestApp } from './support/testApp.js';
 
 const ok = async () => undefined;
 const fail = async () => {
@@ -8,7 +8,7 @@ const fail = async () => {
 };
 
 function buildApp(database = ok, nlp = ok) {
-  return createApp({ corsOrigin: 'http://localhost:5173', health: { database, nlp } });
+  return buildTestApp({ database, nlp }).app;
 }
 
 describe('health endpoints', () => {

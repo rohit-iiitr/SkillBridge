@@ -62,6 +62,7 @@ services:
       NLP_SERVICE_URL: http://nlp:8000
       NLP_SERVICE_TOKEN: ${NLP_SERVICE_TOKEN:-change-me}
       CORS_ORIGIN: http://localhost:8080
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-change-me-local-compose-secret-at-least-32-chars}
     ports:
       - '4000:4000'
     depends_on:

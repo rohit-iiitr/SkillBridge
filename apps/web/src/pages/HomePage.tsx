@@ -1,4 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
+import { Link } from 'react-router';
+import { useAuth } from '../auth/context';
 import { fetchHealth } from '../lib/api';
 
 type Tone = 'up' | 'down' | 'pending';
@@ -27,7 +29,11 @@ function StatusBadge({ label, tone, detail }: { label: string; tone: Tone; detai
   );
 }
 
+const primaryLink =
+  'rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-brand-500';
+
 export function HomePage() {
+  const { status } = useAuth();
   const { data, isPending, isError, error } = useQuery({
     queryKey: ['health'],
     queryFn: fetchHealth,
@@ -53,6 +59,26 @@ export function HomePage() {
         Parse your resume, compare it with job descriptions, find skill gaps and follow a
         personalised learning roadmap.
       </p>
+
+      <div className="mt-8 flex flex-wrap gap-3">
+        {status === 'authenticated' ? (
+          <Link to="/profile" className={primaryLink}>
+            Open dashboard
+          </Link>
+        ) : (
+          <>
+            <Link to="/register" className={primaryLink}>
+              Create account
+            </Link>
+            <Link
+              to="/login"
+              className="rounded-lg px-4 py-2 text-sm font-semibold text-brand-900 ring-1 ring-slate-300 hover:bg-white"
+            >
+              Sign in
+            </Link>
+          </>
+        )}
+      </div>
 
       <section className="mt-10">
         <h2 className="text-sm font-semibold text-slate-500">System status</h2>

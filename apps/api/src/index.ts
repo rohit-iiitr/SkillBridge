@@ -2,6 +2,7 @@ import { createApp } from './app.js';
 import { createNlpClient } from './clients/nlpClient.js';
 import { loadEnv } from './config/env.js';
 import { checkDatabase, prisma } from './lib/prisma.js';
+import { createPrismaRepositories } from './repositories/prismaRepositories.js';
 
 const env = loadEnv();
 const nlpClient = createNlpClient(env.NLP_SERVICE_URL, env.NLP_SERVICE_TOKEN);
@@ -11,6 +12,14 @@ const app = createApp({
   health: {
     database: checkDatabase,
     nlp: () => nlpClient.health(),
+  },
+  repositories: createPrismaRepositories(prisma),
+  auth: {
+    accessTokenSecret: env.JWT_ACCESS_SECRET,
+    accessTokenTtlSeconds: env.JWT_ACCESS_TTL_SECONDS,
+    refreshTokenTtlDays: env.REFRESH_TOKEN_TTL_DAYS,
+    bcryptRounds: env.BCRYPT_ROUNDS,
+    secureCookies: env.NODE_ENV === 'production',
   },
 });
 
